@@ -1,6 +1,6 @@
 import { inject, injectable } from 'inversify';
 import * as path from 'path';
-import { Uri } from 'vscode';
+import { Range, TextDocumentShowOptions, Uri } from 'vscode';
 import { IApplicationShell } from '../../application/types';
 import { ICommandManager } from '../../application/types/commandManager';
 import { CompareFileCommitDetails, FileCommitDetails } from '../../common/types';
@@ -10,6 +10,13 @@ import { IFileSystem } from '../../platform/types';
 import { Hash, IGitServiceFactory, Status } from '../../types';
 import { command } from '../registration';
 import { IGitFileHistoryCommandHandler } from '../types';
+
+// Both sides are immutable temporary files produced by getCommitFile.
+async function comparisonOptions(left: Uri, right: Uri): Promise<TextDocumentShowOptions> {
+    const { firstEdit } = require('./firstEdit') as { firstEdit(a: string, b: string): Promise<number | undefined> };
+    const line = await firstEdit(left.fsPath, right.fsPath);
+    return line === undefined ? { preview: true } : { preview: true, selection: new Range(line, 0, line, 0) };
+}
 
 @injectable()
 export class GitFileHistoryCommandHandler implements IGitFileHistoryCommandHandler {
@@ -97,7 +104,7 @@ export class GitFileHistoryCommandHandler implements IGitFileHistoryCommandHandl
             { file: Uri.file(previousFile.path), hash: previousCommitHash },
             { file: Uri.file(fileCommit.committedFile.uri.path), hash: fileCommit.logEntry.hash },
         );
-        await this.commandManager.executeCommand('vscode.diff', previousTmpFile, tmpFile, title, { preview: true });
+        await this.commandManager.executeCommand('vscode.diff', previousTmpFile, tmpFile, title, await comparisonOptions(previousTmpFile, tmpFile));
     }
     @command('git.commit.FileEntry.ViewPreviousFileContents', IGitFileHistoryCommandHandler)
     public async viewPreviousFile(nodeOrFileCommit: FileNode | FileCommitDetails): Promise<void> {
@@ -154,7 +161,7 @@ export class GitFileHistoryCommandHandler implements IGitFileHistoryCommandHandl
             { file: Uri.file(fileCommit.committedFile.uri.path), hash: fileCommit.rightCommit.logEntry.hash },
         );
 
-        await this.commandManager.executeCommand('vscode.diff', leftFile, rightFile, title, { preview: true });
+        await this.commandManager.executeCommand('vscode.diff', leftFile, rightFile, title, await comparisonOptions(leftFile, rightFile));
     }
     private getComparisonTitle(left: { file: Uri; hash: Hash }, right: { file: Uri; hash: Hash }) {
         const leftFileName = path.basename(left.file.fsPath);
